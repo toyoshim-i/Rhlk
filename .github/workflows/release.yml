@@ -1,0 +1,99 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    name: Build Binary (${{ matrix.target }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            target: x86_64-unknown-linux-gnu
+            artifact_name: rhlk
+          - os: windows-latest
+            target: x86_64-pc-windows-msvc
+            artifact_name: rhlk.exe
+          - os: macos-latest
+            target: x86_64-apple-darwin
+            artifact_name: rhlk
+          - os: macos-latest
+            target: aarch64-apple-darwin
+            artifact_name: rhlk
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+
+      - name: Rust cache
+        uses: Swatinem/rust-cache@v2
+        with:
+          key: ${{ matrix.target }}
+
+      - name: Build release binary
+        run: cargo build --release --target ${{ matrix.target }}
+
+      - name: Upload Build Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: rhlk-${{ matrix.target }}
+          path: target/${{ matrix.target }}/release/${{ matrix.artifact_name }}
+          if-no-files-found: error
+
+  publish:
+    name: Package and Publish Release
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Download All Artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+
+      - name: Package Standalone CLI Archives
+        run: |
+          # Package Windows CLI
+          mkdir staging-win
+          cp artifacts/rhlk-x86_64-pc-windows-msvc/rhlk.exe staging-win/rhlk.exe
+          zip -j rhlk-${{ github.ref_name }}-windows-x86_64.zip staging-win/rhlk.exe
+          
+          # Package Linux CLI
+          mkdir staging-linux
+          cp artifacts/rhlk-x86_64-unknown-linux-gnu/rhlk staging-linux/rhlk
+          tar -czf rhlk-${{ github.ref_name }}-linux-x86_64.tar.gz -C staging-linux rhlk
+          
+          # Package macOS Intel CLI
+          mkdir staging-macos-x64
+          cp artifacts/rhlk-x86_64-apple-darwin/rhlk staging-macos-x64/rhlk
+          tar -czf rhlk-${{ github.ref_name }}-macos-x86_64.tar.gz -C staging-macos-x64 rhlk
+          
+          # Package macOS Apple Silicon CLI
+          mkdir staging-macos-arm64
+          cp artifacts/rhlk-aarch64-apple-darwin/rhlk staging-macos-arm64/rhlk
+          tar -czf rhlk-${{ github.ref_name }}-macos-aarch64.tar.gz -C staging-macos-arm64 rhlk
+
+      - name: Upload Release Assets
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            rhlk-${{ github.ref_name }}-windows-x86_64.zip
+            rhlk-${{ github.ref_name }}-linux-x86_64.tar.gz
+            rhlk-${{ github.ref_name }}-macos-x86_64.tar.gz
+            rhlk-${{ github.ref_name }}-macos-aarch64.tar.gz
+          generate_release_notes: true
