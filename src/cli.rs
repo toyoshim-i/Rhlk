@@ -133,27 +133,8 @@ pub fn normalize_argv() -> Vec<OsString> {
 ///
 /// # Errors
 /// Returns an error for mutually exclusive compatibility switches.
-pub fn finalize_compat_args(args: &mut Args, raw_argv: &[OsString]) -> Result<(), String> {
-    if args.g2lk_off && args.g2lk_on {
-        return Err("--g2lk-off and --g2lk-on are mutually exclusive".to_string());
-    }
-    let verbose_last = raw_argv.iter().rposition(|a| a == "-v" || a == "--verbose");
-    let quiet_last = raw_argv.iter().rposition(|a| a == "-z" || a == "--quiet");
-    args.verbose = match (verbose_last, quiet_last) {
-        (Some(v), Some(z)) => v > z,
-        (Some(_), None) => true,
-        (None, Some(_) | None) => false,
-    };
-    Ok(())
-}
-
-#[derive(Debug, Parser)]
-#[command(name = "rhlk", version)]
-#[allow(clippy::struct_excessive_bools)]
-pub struct Args {
-    #[arg(short = 'o', long = "output")]
-    pub output: Option<PathBuf>,
-
+#[derive(Debug, Clone, Parser, Default)]
+pub struct FormatFlags {
     #[arg(short = 'r')]
     pub r_format: bool,
 
@@ -162,9 +143,75 @@ pub struct Args {
 
     #[arg(short = 'a')]
     pub no_x_ext: bool,
+}
 
+#[derive(Debug, Clone, Parser, Default)]
+pub struct OutputFlags {
     #[arg(long = "an")]
     pub opt_an: bool,
+
+    #[arg(long = "makemcs")]
+    pub make_mcs: bool,
+
+    #[arg(long = "omit-bss")]
+    pub omit_bss: bool,
+}
+
+#[derive(Debug, Clone, Parser, Default)]
+pub struct SymbolFlags {
+    #[arg(short = 'x')]
+    pub cut_symbols: bool,
+
+    #[arg(long = "g2lk-off")]
+    pub g2lk_off: bool,
+
+    #[arg(long = "g2lk-on")]
+    pub g2lk_on: bool,
+}
+
+#[derive(Debug, Clone, Parser, Default)]
+pub struct LoggingFlags {
+    #[arg(long = "verbose", short = 'v')]
+    pub verbose: bool,
+
+    #[arg(long = "quiet", short = 'z')]
+    pub quiet: bool,
+
+    #[arg(short = 'w')]
+    pub warn_off: bool,
+}
+
+#[derive(Debug, Clone, Parser, Default)]
+pub struct SystemFlags {
+    #[arg(short = 't')]
+    pub title: bool,
+
+    #[arg(short = 's')]
+    pub section_info: bool,
+
+    #[arg(long = "use-env-lib")]
+    pub use_env_lib: bool,
+}
+
+pub fn finalize_compat_args(args: &mut Args, raw_argv: &[OsString]) -> Result<(), String> {
+    if args.symbol.g2lk_off && args.symbol.g2lk_on {
+        return Err("--g2lk-off and --g2lk-on are mutually exclusive".to_string());
+    }
+    let verbose_last = raw_argv.iter().rposition(|a| a == "-v" || a == "--verbose");
+    let quiet_last = raw_argv.iter().rposition(|a| a == "-z" || a == "--quiet");
+    args.logging.verbose = match (verbose_last, quiet_last) {
+        (Some(v), Some(z)) => v > z,
+        (Some(_), None) => true,
+        (None, Some(_) | None) => false,
+    };
+    Ok(())
+}
+
+#[derive(Debug, Parser, Default)]
+#[command(name = "rhlk", version)]
+pub struct Args {
+    #[arg(short = 'o', long = "output")]
+    pub output: Option<PathBuf>,
 
     #[arg(short = 'e')]
     pub align: Option<u32>,
@@ -187,41 +234,23 @@ pub struct Args {
     #[arg(short = 'l')]
     pub libs: Vec<String>,
 
-    #[arg(long = "use-env-lib")]
-    pub use_env_lib: bool,
-
-    #[arg(long = "g2lk-off")]
-    pub g2lk_off: bool,
-
-    #[arg(long = "g2lk-on")]
-    pub g2lk_on: bool,
-
-    #[arg(long = "makemcs")]
-    pub make_mcs: bool,
-
-    #[arg(long = "omit-bss")]
-    pub omit_bss: bool,
-
-    #[arg(short = 'x')]
-    pub cut_symbols: bool,
-
     #[arg(short = 'p', long = "map", num_args = 0..=1, default_missing_value = "")]
     pub map: Option<String>,
 
-    #[arg(long = "verbose", short = 'v')]
-    pub verbose: bool,
+    #[command(flatten)]
+    pub format: FormatFlags,
 
-    #[arg(long = "quiet", short = 'z')]
-    pub quiet: bool,
+    #[command(flatten)]
+    pub output_flags: OutputFlags,
 
-    #[arg(short = 'w')]
-    pub warn_off: bool,
+    #[command(flatten)]
+    pub symbol: SymbolFlags,
 
-    #[arg(short = 't')]
-    pub title: bool,
+    #[command(flatten)]
+    pub logging: LoggingFlags,
 
-    #[arg(short = 's')]
-    pub section_info: bool,
+    #[command(flatten)]
+    pub system: SystemFlags,
 
     #[arg(value_name = "INPUT")]
     pub inputs: Vec<PathBuf>,
@@ -230,7 +259,7 @@ pub struct Args {
 impl Args {
     #[must_use]
     pub fn g2lk_mode(&self) -> G2lkMode {
-        if self.g2lk_on {
+        if self.symbol.g2lk_on {
             G2lkMode::On
         } else {
             G2lkMode::Off
@@ -239,9 +268,9 @@ impl Args {
 
     #[must_use]
     pub fn output_request(&self) -> OutputRequest {
-        if self.make_mcs {
+        if self.output_flags.make_mcs {
             OutputRequest::Mcs
-        } else if self.r_format {
+        } else if self.format.r_format {
             OutputRequest::R
         } else {
             OutputRequest::X
@@ -253,24 +282,24 @@ impl Args {
         RuntimeConfig {
             g2lk_mode: self.g2lk_mode(),
             output_request: self.output_request(),
-            relocation_check: if self.r_no_check {
+            relocation_check: if self.format.r_no_check {
                 RelocationCheckMode::Skip
             } else {
                 RelocationCheckMode::Strict
             },
-            bss_mode: if self.omit_bss {
+            bss_mode: if self.output_flags.omit_bss {
                 BssMode::Omit
             } else {
                 BssMode::Include
             },
-            symbol_mode: if self.cut_symbols {
+            symbol_mode: if self.symbol.cut_symbols {
                 SymbolMode::Cut
             } else {
                 SymbolMode::Keep
             },
-            section_info: self.section_info,
-            verbose: self.verbose,
-            title: self.title,
+            section_info: self.system.section_info,
+            verbose: self.logging.verbose,
+            title: self.system.title,
             base_address: self.base_address.unwrap_or(0),
             load_mode: self.load_mode.unwrap_or(0),
         }
@@ -292,7 +321,7 @@ mod tests {
         ];
         let mut parsed_args = Args::parse_from(cli_argv.iter().cloned());
         finalize_compat_args(&mut parsed_args, &cli_argv).expect("finalize");
-        assert!(!parsed_args.verbose);
+        assert!(!parsed_args.logging.verbose);
 
         let cli_argv2 = vec![
             OsString::from("rhlk"),
@@ -301,7 +330,7 @@ mod tests {
         ];
         let mut parsed_args2 = Args::parse_from(cli_argv2.iter().cloned());
         finalize_compat_args(&mut parsed_args2, &cli_argv2).expect("finalize");
-        assert!(parsed_args2.verbose);
+        assert!(parsed_args2.logging.verbose);
     }
 
     #[test]

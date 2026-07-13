@@ -213,11 +213,11 @@ fn load_indirect_inputs(path: &Path) -> anyhow::Result<Vec<PathBuf>> {
 
 fn resolve_lib_inputs(args: &Args) -> anyhow::Result<Vec<PathBuf>> {
     let mut out = Vec::<PathBuf>::new();
-    if args.libs.is_empty() && !args.use_env_lib {
+    if args.libs.is_empty() && !args.system.use_env_lib {
         return Ok(out);
     }
     let mut search_paths = args.lib_paths.clone();
-    if args.use_env_lib {
+    if args.system.use_env_lib {
         if let Some(v) = env::var_os("LIB") {
             search_paths.extend(env::split_paths(&v));
         }
@@ -446,18 +446,18 @@ fn resolve_output_path(args: &Args, inputs: &[PathBuf]) -> PathBuf {
         return base;
     }
     let mut out = base;
-    if args.make_mcs {
+    if args.output_flags.make_mcs {
         out.set_extension("mcs");
         return out;
     }
-    if args.r_format {
+    if args.format.r_format {
         out.set_extension("r");
         return out;
     }
-    let add_x = if args.opt_an {
+    let add_x = if args.output_flags.opt_an {
         !explicit
     } else {
-        !args.no_x_ext
+        !args.format.no_x_ext
     };
     if add_x {
         out.set_extension("x");
@@ -1166,31 +1166,9 @@ mod tests {
         let lib = dir.join("libfoo.a");
         fs::write(&lib, make_simple_ar(&[("x.o", &[0x00, 0x00])])).expect("write lib");
         let args = Args {
-            output: None,
-            r_format: false,
-            r_no_check: false,
-            no_x_ext: false,
-            opt_an: false,
-            align: None,
-            base_address: None,
-            load_mode: None,
-            defines: Vec::new(),
-            indirect_files: Vec::new(),
             lib_paths: vec![dir.clone()],
             libs: vec!["foo".to_string()],
-            use_env_lib: false,
-            g2lk_off: false,
-            g2lk_on: false,
-            make_mcs: false,
-            omit_bss: false,
-            cut_symbols: false,
-            map: None,
-            verbose: false,
-            quiet: false,
-            warn_off: false,
-            title: false,
-            section_info: false,
-            inputs: vec![],
+            ..Args::default()
         };
         let libs = resolve_lib_inputs(&args).expect("resolve");
         assert_eq!(libs.len(), 1);
@@ -1474,48 +1452,25 @@ mod tests {
     #[test]
     fn resolves_output_path_name() {
         let mut args = Args {
-            output: None,
-            r_format: false,
-            r_no_check: false,
-            no_x_ext: false,
-            opt_an: false,
-            align: None,
-            base_address: None,
-            load_mode: None,
-            defines: Vec::new(),
-            make_mcs: false,
-            omit_bss: false,
-            cut_symbols: false,
-            map: None,
-            verbose: false,
-            quiet: false,
-            warn_off: false,
-            title: false,
-            section_info: false,
-            indirect_files: Vec::new(),
-            lib_paths: Vec::new(),
-            libs: Vec::new(),
-            use_env_lib: false,
-            g2lk_off: false,
-            g2lk_on: false,
             inputs: vec![PathBuf::from("foo.o")],
+            ..Args::default()
         };
         let inputs = vec![PathBuf::from("foo.o")];
         assert_eq!(resolve_output_path(&args, &inputs), PathBuf::from("foo.x"));
 
-        args.no_x_ext = true;
+        args.format.no_x_ext = true;
         assert_eq!(resolve_output_path(&args, &inputs), PathBuf::from("foo"));
 
-        args.opt_an = true;
+        args.output_flags.opt_an = true;
         assert_eq!(resolve_output_path(&args, &inputs), PathBuf::from("foo.x"));
 
         args.output = Some(PathBuf::from("bar"));
         assert_eq!(resolve_output_path(&args, &inputs), PathBuf::from("bar"));
 
-        args.r_format = true;
+        args.format.r_format = true;
         assert_eq!(resolve_output_path(&args, &inputs), PathBuf::from("bar.r"));
 
-        args.make_mcs = true;
+        args.output_flags.make_mcs = true;
         assert_eq!(resolve_output_path(&args, &inputs), PathBuf::from("bar.mcs"));
     }
 
@@ -1531,31 +1486,9 @@ mod tests {
         fs::write(&input, [0x00, 0x00]).expect("write input");
 
         let args = Args {
-            output: None,
-            r_format: false,
-            r_no_check: false,
-            no_x_ext: false,
-            opt_an: false,
-            align: None,
-            base_address: None,
-            load_mode: None,
-            defines: Vec::new(),
-            make_mcs: false,
-            omit_bss: false,
-            cut_symbols: false,
             map: Some(String::new()),
-            verbose: false,
-            quiet: false,
-            warn_off: false,
-            title: false,
-            section_info: false,
-            indirect_files: Vec::new(),
-            lib_paths: Vec::new(),
-            libs: Vec::new(),
-            use_env_lib: false,
-            g2lk_off: false,
-            g2lk_on: false,
             inputs: vec![input],
+            ..Args::default()
         };
         run(args).expect("run");
         assert!(dir.join("foo.map").exists());
@@ -1578,31 +1511,9 @@ mod tests {
 
         let map_path = dir.join("bar");
         let args = Args {
-            output: None,
-            r_format: false,
-            r_no_check: false,
-            no_x_ext: false,
-            opt_an: false,
-            align: None,
-            base_address: None,
-            load_mode: None,
-            defines: Vec::new(),
-            make_mcs: false,
-            omit_bss: false,
-            cut_symbols: false,
             map: Some(map_path.to_string_lossy().to_string()),
-            verbose: false,
-            quiet: false,
-            warn_off: false,
-            title: false,
-            section_info: false,
-            indirect_files: Vec::new(),
-            lib_paths: Vec::new(),
-            libs: Vec::new(),
-            use_env_lib: false,
-            g2lk_off: false,
-            g2lk_on: false,
             inputs: vec![input],
+            ..Args::default()
         };
         run(args).expect("run");
         assert!(dir.join("bar.map").exists());
@@ -1615,31 +1526,9 @@ mod tests {
     #[test]
     fn rejects_invalid_align_option_value() {
         let args = Args {
-            output: None,
-            r_format: false,
-            r_no_check: false,
-            no_x_ext: false,
-            opt_an: false,
             align: Some(3),
-            base_address: None,
-            load_mode: None,
-            defines: Vec::new(),
-            make_mcs: false,
-            omit_bss: false,
-            cut_symbols: false,
-            map: None,
-            verbose: false,
-            quiet: false,
-            warn_off: false,
-            title: false,
-            section_info: false,
-            indirect_files: Vec::new(),
-            lib_paths: Vec::new(),
-            libs: Vec::new(),
-            use_env_lib: false,
-            g2lk_off: false,
-            g2lk_on: false,
             inputs: vec![PathBuf::from("foo.o")],
+            ..Args::default()
         };
         let err = run(args).expect_err("must reject invalid align");
         assert!(err.to_string().contains("align size must be power of two"));
@@ -1648,34 +1537,12 @@ mod tests {
     #[test]
     fn injects_define_symbols_as_absolute_xdef() {
         let args = Args {
-            output: None,
-            r_format: false,
-            r_no_check: false,
-            no_x_ext: false,
-            opt_an: false,
-            align: None,
-            base_address: None,
-            load_mode: None,
             defines: vec![DefineArg {
                 name: "_FOO".to_string(),
                 value: 0x1234,
             }],
-            make_mcs: false,
-            omit_bss: false,
-            cut_symbols: false,
-            map: None,
-            verbose: false,
-            quiet: false,
-            warn_off: false,
-            title: false,
-            section_info: false,
-            indirect_files: Vec::new(),
-            lib_paths: Vec::new(),
-            libs: Vec::new(),
-            use_env_lib: false,
-            g2lk_off: false,
-            g2lk_on: false,
             inputs: vec![PathBuf::from("in.o")],
+            ..Args::default()
         };
         let mut objects = Vec::new();
         let mut summaries = Vec::new();

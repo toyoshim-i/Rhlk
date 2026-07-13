@@ -353,7 +353,6 @@ fn build_x_image_with_options(
     Ok(image)
 }
 
-#[allow(clippy::similar_names)]
 fn build_scd_passthrough(
     objects: &[ObjectFile],
     summaries: &[ObjectSummary],
@@ -671,7 +670,6 @@ fn decode_scd_entry_name(entry: &[u8], ninfo: &[u8]) -> Result<Vec<u8>> {
     Ok(ninfo[off..off + rel_end].to_vec())
 }
 
-#[allow(clippy::similar_names)]
 fn build_scd_xdef_map(summaries: &[ObjectSummary]) -> HashMap<Vec<u8>, ScdXdef> {
     let mut xdefs = HashMap::<Vec<u8>, ScdXdef>::new();
     let mut non_common = HashSet::<Vec<u8>>::new();
@@ -727,27 +725,27 @@ fn build_scd_xdef_map(summaries: &[ObjectSummary]) -> HashMap<Vec<u8>, ScdXdef> 
 
     let mut ordered_candidates = common_candidates.into_iter().collect::<Vec<_>>();
     ordered_candidates.sort_by_key(|(_, stats)| stats.first_seen_order);
-    let mut common_cursor = 0u32;
-    let mut rcommon_cursor = 0u32;
-    let mut rlcommon_cursor = 0u32;
+    let mut common_offset = 0u32;
+    let mut reloc_common_offset = 0u32;
+    let mut reloc_long_common_offset = 0u32;
     for (name, stats) in ordered_candidates {
         if stats.has_conflicting_section || non_common.contains(&name) || xdefs.contains_key(&name) {
             continue;
         }
         let offset = match stats.section {
             SectionKind::Common => {
-                let current = common_cursor;
-                common_cursor = common_cursor.saturating_add(stats.max_size);
+                let current = common_offset;
+                common_offset = common_offset.saturating_add(stats.max_size);
                 current
             }
             SectionKind::RCommon => {
-                let current = rcommon_cursor;
-                rcommon_cursor = rcommon_cursor.saturating_add(stats.max_size);
+                let current = reloc_common_offset;
+                reloc_common_offset = reloc_common_offset.saturating_add(stats.max_size);
                 current
             }
             SectionKind::RLCommon => {
-                let current = rlcommon_cursor;
-                rlcommon_cursor = rlcommon_cursor.saturating_add(stats.max_size);
+                let current = reloc_long_common_offset;
+                reloc_long_common_offset = reloc_long_common_offset.saturating_add(stats.max_size);
                 current
             }
             _ => continue,
@@ -764,7 +762,6 @@ fn build_scd_xdef_map(summaries: &[ObjectSummary]) -> HashMap<Vec<u8>, ScdXdef> 
     xdefs
 }
 
-#[allow(clippy::similar_names)]
 fn einfo_section_delta(
     sect: u16,
     placement: &BTreeMap<SectionKind, u32>,
