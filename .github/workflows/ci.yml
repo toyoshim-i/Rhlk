@@ -123,8 +123,7 @@ jobs:
           git push
 
   compat-regression:
-    name: Compatibility Regression (manual)
-    if: github.event_name == 'workflow_dispatch' && inputs.run_compat
+    name: Compatibility Regression
     runs-on: ubuntu-latest
     timeout-minutes: 30
 
@@ -154,7 +153,7 @@ jobs:
         run: ./tools/setup_human68k_binaries.sh
 
       - name: Run compatibility regression
-        run: ./tools/run_hlkx_regression.sh
+        run: cargo test --test compat_regression
 
   publish-compat-badge:
     name: Publish Compatibility Badge

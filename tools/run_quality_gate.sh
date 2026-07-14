@@ -18,6 +18,6 @@ run_step "rust tests" \
   cargo test --manifest-path "${ROOT_DIR}/Cargo.toml"
 
 run_step "hlk compatibility regression" \
-  "${ROOT_DIR}/tools/run_hlkx_regression.sh"
+  cargo test --manifest-path "${ROOT_DIR}/Cargo.toml" --test compat_regression
 
 echo "All quality gate checks passed."
