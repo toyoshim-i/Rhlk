@@ -124,6 +124,7 @@ jobs:
 
   compat-regression:
     name: Compatibility Regression
+    if: github.event_name != 'workflow_dispatch' || inputs.run_compat
     runs-on: ubuntu-latest
     timeout-minutes: 30
 
