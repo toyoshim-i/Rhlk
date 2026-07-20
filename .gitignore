@@ -28,3 +28,6 @@ external/hlkx/tests/*.o
 external/hlkx/tests/*.x
 external/hlkx/tests/*.r
 external/hlkx/tests/*.map
+
+# Generated shell completions
+/completions/
