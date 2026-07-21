@@ -58,20 +58,34 @@ impl CtorDtorUsage {
         }
     }
 
-    fn push_mode_diagnostics(&self, diagnostics: &mut Vec<String>, obj_name: &str, g2lk_mode: bool) {
+    fn push_mode_diagnostics(&self, diagnostics: &mut Vec<String>, obj_name: &str, g2lk_mode: bool, compat: bool) {
         if g2lk_mode {
             if self.has_seen(Self::SEEN_CTOR) && !self.has_seen(Self::SEEN_DOCTOR) {
-                diagnostics.push(format!(".doctor なしで .ctor が使われています in {obj_name}"));
+                if compat {
+                    diagnostics.push(format!(".doctor なしで .ctor が使われています in {obj_name}"));
+                } else {
+                    diagnostics.push(format!(".ctor is used without .doctor in {obj_name}"));
+                }
             }
             if self.has_seen(Self::SEEN_DTOR) && !self.has_seen(Self::SEEN_DODTOR) {
-                diagnostics.push(format!(".dodtor なしで .dtor が使われています in {obj_name}"));
+                if compat {
+                    diagnostics.push(format!(".dodtor なしで .dtor が使われています in {obj_name}"));
+                } else {
+                    diagnostics.push(format!(".dtor is used without .dodtor in {obj_name}"));
+                }
             }
             return;
         }
         if self.seen_mask != 0 {
-            diagnostics.push(format!(
-                "(do)ctor/dtor には -1 オプションの指定が必要です。 in {obj_name}"
-            ));
+            if compat {
+                diagnostics.push(format!(
+                    "(do)ctor/dtor には -1 オプションの指定が必要です。 in {obj_name}"
+                ));
+            } else {
+                diagnostics.push(format!(
+                    "(do)ctor/dtor requires -1 option in {obj_name}"
+                ));
+            }
         }
     }
 
@@ -100,8 +114,9 @@ pub fn validate_link_inputs(
     input_paths: &[String],
     summaries: &[ObjectSummary],
     g2lk_mode: bool,
+    compat: bool,
 ) -> Result<()> {
-    validate_unsupported_expression_commands(objects, input_paths, summaries, g2lk_mode)
+    validate_unsupported_expression_commands(objects, input_paths, summaries, g2lk_mode, compat)
 }
 
 pub fn validate_r_convertibility(
@@ -110,6 +125,7 @@ pub fn validate_r_convertibility(
     layout: &LayoutPlan,
     output_path: &str,
     g2lk_mode: bool,
+    compat: bool,
 ) -> Result<()> {
     let text_size = section_total(layout, SectionKind::Text);
     let data_size = section_total(layout, SectionKind::Data);
@@ -127,19 +143,33 @@ pub fn validate_r_convertibility(
     );
     let reloc = build_relocation_table(objects, summaries, layout, text_size, &global_symbol_addrs)?;
     if !reloc.is_empty() {
-        bail!(
-            "再配置テーブルが使われています: {}",
-            to_human68k_path(Path::new(output_path))
-        );
+        if compat {
+            bail!(
+                "再配置テーブルが使われています: {}",
+                to_human68k_path(Path::new(output_path))
+            );
+        } else {
+            bail!(
+                "relocation table is used in {}",
+                to_human68k_path(Path::new(output_path))
+            );
+        }
     }
 
     let bss_size = bss_common_stack_total(layout);
     let exec = resolve_exec_address(summaries, text_size, data_size, bss_size)?.unwrap_or(0);
     if exec != 0 {
-        bail!(
-            "実行開始アドレスがファイル先頭ではありません: {}",
-            to_human68k_path(Path::new(output_path))
-        );
+        if compat {
+            bail!(
+                "実行開始アドレスがファイル先頭ではありません: {}",
+                to_human68k_path(Path::new(output_path))
+            );
+        } else {
+            bail!(
+                "start address is not at the beginning of the file in {}",
+                to_human68k_path(Path::new(output_path))
+            );
+        }
     }
     Ok(())
 }
@@ -149,6 +179,7 @@ fn validate_unsupported_expression_commands(
     input_paths: &[String],
     summaries: &[ObjectSummary],
     g2lk_mode: bool,
+    compat: bool,
 ) -> Result<()> {
     let global_symbols = collect_global_symbols(summaries);
 
@@ -161,6 +192,7 @@ fn validate_unsupported_expression_commands(
             input_paths,
             &global_symbols,
             g2lk_mode,
+            compat,
         ));
     }
     if diagnostics.is_empty() {
@@ -176,6 +208,7 @@ fn collect_object_expression_diagnostics(
     input_paths: &[String],
     global_symbols: &HashMap<Vec<u8>, Symbol>,
     g2lk_mode: bool,
+    compat: bool,
 ) -> Vec<String> {
     let obj_name = input_paths
         .get(obj_idx)
@@ -191,12 +224,12 @@ fn collect_object_expression_diagnostics(
             let messages =
                 expr::classify_expression_errors(*code, cmd, summary, global_symbols, current, calc_stack);
             for msg in messages {
-                push_expr_diagnostic(&mut diagnostics, msg, &obj_name, local, current);
+                push_expr_diagnostic(&mut diagnostics, msg, &obj_name, local, current, compat);
             }
         }
         _ => {}
     });
-    usage.push_mode_diagnostics(&mut diagnostics, &obj_name, g2lk_mode);
+    usage.push_mode_diagnostics(&mut diagnostics, &obj_name, g2lk_mode, compat);
     usage.push_header_size_diagnostics(&mut diagnostics, &obj_name);
     diagnostics
 }
@@ -217,9 +250,28 @@ fn push_expr_diagnostic(
     obj_name: &str,
     local: u32,
     current: SectionKind,
+    compat: bool,
 ) {
+    let display_msg = if compat {
+        message
+    } else {
+        match message {
+            "計算用スタックが溢れました" => "evaluation stack overflow",
+            "計算用スタックに値がありません" => "evaluation stack underflow",
+            "不正な式" => "invalid expression",
+            "ゼロ除算" => "division by zero",
+            "バイトサイズ(-$80〜$ff)で表現できない値" => "value out of range for byte size (-$80..$ff)",
+            "バイトサイズ(-$80〜$7f)で表現できない値" => "value out of range for signed byte size (-$80..$7f)",
+            "ワードサイズ(-$8000〜$ffff)で表現できない値" => "value out of range for word size (-$8000..$ffff)",
+            "ワードサイズ(-$8000〜$7fff)で表現できない値" => "value out of range for signed word size (-$8000..$7fff)",
+            "アドレス属性シンボルの値をバイトサイズで出力" => "cannot output address attribute symbol in byte size",
+            "アドレス属性シンボルの値をワードサイズで出力" => "cannot output address attribute symbol in word size",
+            "32ビットディスプレースメントにアドレス属性シンボルの値を出力" => "cannot output address attribute symbol in 32-bit displacement",
+            other => other,
+        }
+    };
     diagnostics.push(format!(
-        "{message} in {obj_name}\n at {local:08x} ({})",
+        "{display_msg} in {obj_name}\n at {local:08x} ({})",
         section_name(current)
     ));
 }

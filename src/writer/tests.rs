@@ -498,7 +498,7 @@
         };
         let sum = mk_summary(2, 4, 0);
         let layout = plan_layout(std::slice::from_ref(&sum));
-        let err = validate_r_convertibility(&[obj], &[sum], &layout, "out.r", false)
+        let err = validate_r_convertibility(&[obj], &[sum], &layout, "out.r", false, true)
             .expect_err("should reject conversion");
         assert!(err.to_string().contains("再配置テーブルが使われています"));
     }
@@ -523,7 +523,7 @@
         let mut sum = mk_summary(2, 2, 0);
         sum.start_address = Some((0x02, 1));
         let layout = plan_layout(std::slice::from_ref(&sum));
-        let err = validate_r_convertibility(&[obj], &[sum], &layout, "out.r", false)
+        let err = validate_r_convertibility(&[obj], &[sum], &layout, "out.r", false, true)
             .expect_err("should reject conversion");
         assert!(err.to_string().contains("実行開始アドレスがファイル先頭ではありません"));
     }
@@ -598,7 +598,7 @@
             scd_tail: Vec::new(),
         };
         let err =
-            validate_link_inputs(&[obj], &[], &[mk_summary(2, 0, 0)], true).expect_err("must reject expression command");
+            validate_link_inputs(&[obj], &[], &[mk_summary(2, 0, 0)], true, true).expect_err("must reject expression command");
         assert!(err.to_string().contains("不正な式"));
     }
 
@@ -730,7 +730,7 @@
             ],
             scd_tail: Vec::new(),
         };
-        let err = validate_link_inputs(&[obj], &[], &[mk_summary(2, 4, 0)], true).expect_err("must reject");
+        let err = validate_link_inputs(&[obj], &[], &[mk_summary(2, 4, 0)], true, true).expect_err("must reject");
         assert!(err.to_string().contains(".doctor なしで .ctor"));
     }
 
@@ -751,7 +751,7 @@
             ],
             scd_tail: Vec::new(),
         };
-        let err = validate_link_inputs(&[obj], &[], &[mk_summary(2, 4, 0)], true).expect_err("must reject");
+        let err = validate_link_inputs(&[obj], &[], &[mk_summary(2, 4, 0)], true, true).expect_err("must reject");
         assert!(err.to_string().contains(".dodtor なしで .dtor"));
     }
 
@@ -781,7 +781,7 @@
             ],
             scd_tail: Vec::new(),
         };
-        let err = validate_link_inputs(&[obj], &[], &[mk_summary(2, 4, 0)], true).expect_err("must reject");
+        let err = validate_link_inputs(&[obj], &[], &[mk_summary(2, 4, 0)], true, true).expect_err("must reject");
         assert!(err.to_string().contains("ctor header size mismatch"));
     }
 
@@ -811,7 +811,7 @@
             ],
             scd_tail: Vec::new(),
         };
-        let err = validate_link_inputs(&[obj], &[], &[mk_summary(2, 4, 0)], true).expect_err("must reject");
+        let err = validate_link_inputs(&[obj], &[], &[mk_summary(2, 4, 0)], true, true).expect_err("must reject");
         assert!(err.to_string().contains("dtor header size mismatch"));
     }
 
@@ -929,7 +929,7 @@
                 ],
                 scd_tail: Vec::new(),
             };
-            validate_link_inputs(&[obj], &[], &[mk_summary(2, 0, 0)], true)
+            validate_link_inputs(&[obj], &[], &[mk_summary(2, 0, 0)], true, true)
                 .expect("doctor/dodtor should be accepted as no-op");
         }
     }
@@ -955,7 +955,7 @@
             ],
             scd_tail: Vec::new(),
         };
-        let err = validate_link_inputs(&[obj], &[], &[mk_summary(2, 4, 0)], false).expect_err("must reject");
+        let err = validate_link_inputs(&[obj], &[], &[mk_summary(2, 4, 0)], false, true).expect_err("must reject");
         assert!(err.to_string().contains("-1 オプション"));
     }
 
@@ -977,7 +977,7 @@
                 ],
                 scd_tail: Vec::new(),
             };
-            validate_link_inputs(&[obj], &[], &[mk_summary(2, 0, 0)], true)
+            validate_link_inputs(&[obj], &[], &[mk_summary(2, 0, 0)], true, true)
                 .expect("ctor/dtor section header should be accepted as no-op");
         }
     }

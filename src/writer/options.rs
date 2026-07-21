@@ -42,6 +42,7 @@ pub struct OutputOptions {
     pub load_mode: u8,
     pub section_info: bool,
     pub g2lk_mode: bool,
+    pub compat: bool,
 }
 
 #[derive(Clone, Copy, Debug)]

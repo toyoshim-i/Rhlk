@@ -68,8 +68,8 @@ fn prepare_objects(
             }
         }
     }
-    validate_unresolved_symbols(&summaries, &input_names)?;
-    validate_start_address_uniqueness(&summaries, &input_names)?;
+    validate_unresolved_symbols(&summaries, &input_names, runtime.compat)?;
+    validate_start_address_uniqueness(&summaries, &input_names, runtime.compat)?;
 
     Ok(PreparedLink {
         args,
@@ -130,6 +130,7 @@ fn emit_outputs(prepared: PreparedLink) -> anyhow::Result<()> {
         load_mode: runtime.load_mode,
         section_info: runtime.section_info,
         g2lk_mode: matches!(runtime.g2lk_mode, G2lkMode::On),
+        compat: runtime.compat,
     };
     write_output(
         output_s.as_ref(),
@@ -165,6 +166,7 @@ fn emit_outputs(prepared: PreparedLink) -> anyhow::Result<()> {
 fn validate_start_address_uniqueness(
     summaries: &[ObjectSummary],
     input_names: &[String],
+    compat: bool,
 ) -> anyhow::Result<()> {
     let mut start_seen = false;
     for (idx, summary) in summaries.iter().enumerate() {
@@ -176,7 +178,11 @@ fn validate_start_address_uniqueness(
                 .file_name()
                 .and_then(|s| s.to_str())
                 .unwrap_or(&input_names[idx]);
-            anyhow::bail!("複数の実行開始アドレスを指定することはできません in {name}");
+            if compat {
+                anyhow::bail!("複数の実行開始アドレスを指定することはできません in {name}");
+            } else {
+                anyhow::bail!("multiple start addresses cannot be specified in {name}");
+            }
         }
         start_seen = true;
     }
@@ -404,7 +410,7 @@ pub(crate) fn resolve_map_output(
     Some(out)
 }
 
-pub(crate) fn validate_unresolved_symbols(summaries: &[ObjectSummary], input_names: &[String]) -> anyhow::Result<()> {
+pub(crate) fn validate_unresolved_symbols(summaries: &[ObjectSummary], input_names: &[String], compat: bool) -> anyhow::Result<()> {
     let mut defs = HashSet::<Vec<u8>>::new();
     for s in summaries {
         for sym in &s.symbols {
@@ -419,7 +425,11 @@ pub(crate) fn validate_unresolved_symbols(summaries: &[ObjectSummary], input_nam
             }
             let name = String::from_utf8_lossy(&xr.name);
             let file = input_names.get(idx).cloned().unwrap_or_else(|| "<unknown>".to_string());
-            messages.push(format!("未定義シンボル: {name} in {file}"));
+            if compat {
+                messages.push(format!("未定義シンボル: {name} in {file}"));
+            } else {
+                messages.push(format!("unresolved symbol: {name} in {file}"));
+            }
         }
     }
     if messages.is_empty() {

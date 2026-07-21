@@ -45,6 +45,7 @@ pub struct RuntimeConfig {
     pub title: bool,
     pub base_address: u32,
     pub load_mode: u8,
+    pub compat: bool,
 }
 
 #[derive(Debug, Clone)]
@@ -252,6 +253,9 @@ pub struct Args {
     #[command(flatten)]
     pub system: SystemFlags,
 
+    #[arg(long = "compat")]
+    pub compat: bool,
+
     #[arg(value_name = "INPUT")]
     pub inputs: Vec<PathBuf>,
 }
@@ -302,6 +306,7 @@ impl Args {
             title: self.system.title,
             base_address: self.base_address.unwrap_or(0),
             load_mode: self.load_mode.unwrap_or(0),
+            compat: self.compat,
         }
     }
 }

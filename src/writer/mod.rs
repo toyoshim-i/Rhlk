@@ -50,12 +50,12 @@ pub fn write_output(
     summaries: &[ObjectSummary],
     layout: &LayoutPlan,
 ) -> Result<()> {
-    validate_link_inputs(objects, input_paths, summaries, options.g2lk_mode)?;
+    validate_link_inputs(objects, input_paths, summaries, options.g2lk_mode, options.compat)?;
 
     if matches!(options.format, OutputFormat::R | OutputFormat::Mcs)
         && matches!(options.relocation_check, RelocationCheck::Strict)
     {
-        validate_r_convertibility(objects, summaries, layout, output_path, options.g2lk_mode)?;
+        validate_r_convertibility(objects, summaries, layout, output_path, options.g2lk_mode, options.compat)?;
     }
 
     let mut payload = if matches!(options.format, OutputFormat::R | OutputFormat::Mcs) {
@@ -79,10 +79,17 @@ pub fn write_output(
                 .downcast_ref::<WriterError>()
                 .is_some_and(|e| matches!(e, WriterError::RelocationTargetAddressIsOdd { .. }))
             {
-                anyhow::anyhow!(
-                    "再配置対象が奇数アドレスにあります: {}",
-                    to_human68k_path(Path::new(output_path))
-                )
+                if options.compat {
+                    anyhow::anyhow!(
+                        "再配置対象が奇数アドレスにあります: {}",
+                        to_human68k_path(Path::new(output_path))
+                    )
+                } else {
+                    anyhow::anyhow!(
+                        "relocation target address is odd in {}",
+                        to_human68k_path(Path::new(output_path))
+                    )
+                }
             } else {
                 err
             }
@@ -108,10 +115,17 @@ pub fn write_output(
             bss_common_stack_total(layout)
         };
         patch_mcs_size(&mut payload, bss_extra).map_err(|_| {
-            anyhow::anyhow!(
-                "MACS形式ファイルではありません: {}",
-                to_human68k_path(Path::new(output_path))
-            )
+            if options.compat {
+                anyhow::anyhow!(
+                    "MACS形式ファイルではありません: {}",
+                    to_human68k_path(Path::new(output_path))
+                )
+            } else {
+                anyhow::anyhow!(
+                    "not a MACS format file: {}",
+                    to_human68k_path(Path::new(output_path))
+                )
+            }
         })?;
     }
     std::fs::write(output_path, payload).with_context(|| format!("failed to write {output_path}"))?;

@@ -134,6 +134,7 @@ fn run_linker(
     } else {
         let rhlk_bin = env!("CARGO_BIN_EXE_rhlk");
         let mut cmd = Command::new(rhlk_bin);
+        cmd.arg("--compat");
         if !flags.is_empty() {
             cmd.args(flags.split_whitespace());
         }

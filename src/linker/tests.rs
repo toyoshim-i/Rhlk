@@ -246,7 +246,7 @@ fn resolves_requested_archive_with_a_extension() {
 
     let (_, sums, names) =
         load_objects_with_requests_paths(std::slice::from_ref(&main), false).expect("load");
-    validate_unresolved_symbols(&sums, &names).expect("resolved");
+    validate_unresolved_symbols(&sums, &names, true).expect("resolved");
     assert!(names.iter().any(|v| v.ends_with("libx.a(foo.o)")));
 
     let _ = fs::remove_file(main);
@@ -469,7 +469,7 @@ fn reports_unresolved_symbols_after_expansion() {
     let main = parse_object(&obj_with_xref_and_request("foo", "libx.a")).expect("main parse");
     let main_sum = resolve_object(&main);
     let inputs = vec!["main.o".to_string()];
-    let err = validate_unresolved_symbols(&[main_sum], &inputs).expect_err("must fail");
+    let err = validate_unresolved_symbols(&[main_sum], &inputs, true).expect_err("must fail");
     assert!(err.to_string().contains("未定義シンボル: foo in main.o"));
 }
 
@@ -494,7 +494,7 @@ fn allows_archive_revisit_when_listed_multiple_times() {
         lib.clone(),
     ];
     let (_, sums, names) = load_objects_with_requests_paths(&inputs, false).expect("load");
-    validate_unresolved_symbols(&sums, &names).expect("resolved");
+    validate_unresolved_symbols(&sums, &names, true).expect("resolved");
     assert!(names.iter().any(|v| v.ends_with("libx.a(foo.o)")));
 
     let _ = fs::remove_file(main);
@@ -524,7 +524,7 @@ fn allows_archive_revisit_via_multiple_requests() {
         main2.clone(),
     ];
     let (_, sums, names) = load_objects_with_requests_paths(&inputs, false).expect("load");
-    let err = validate_unresolved_symbols(&sums, &names).expect_err("must have unresolved");
+    let err = validate_unresolved_symbols(&sums, &names, true).expect_err("must have unresolved");
     assert!(!err.to_string().contains("未定義シンボル: foo"));
 
     let _ = fs::remove_file(main1);
