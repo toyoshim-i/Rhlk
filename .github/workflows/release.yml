@@ -17,7 +17,7 @@ jobs:
       matrix:
         include:
           - os: ubuntu-latest
-            target: x86_64-unknown-linux-gnu
+            target: x86_64-unknown-linux-musl
             artifact_name: rhlk
           - os: windows-latest
             target: x86_64-pc-windows-msvc
@@ -32,6 +32,10 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+
+      - name: Install musl-tools
+        if: matrix.target == 'x86_64-unknown-linux-musl'
+        run: sudo apt-get update && sudo apt-get install -y musl-tools
 
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@stable
@@ -75,7 +79,7 @@ jobs:
           
           # Package Linux CLI
           mkdir staging-linux
-          cp artifacts/rhlk-x86_64-unknown-linux-gnu/rhlk staging-linux/rhlk
+          cp artifacts/rhlk-x86_64-unknown-linux-musl/rhlk staging-linux/rhlk
           tar -czf rhlk-${{ github.ref_name }}-linux-x86_64.tar.gz -C staging-linux rhlk
           
           # Package macOS Intel CLI
