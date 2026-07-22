@@ -17,15 +17,23 @@ Rust 実装本体はリポジトリトップ直下（`src/`, `Cargo.toml`）に�
 - **無保証** です。利用によって生じたいかなる損害についても責任を負いません。
 - 実運用では必ず、対象ワークロードで追加検証してください。
 
+## 特徴と使い方
+
+### シェル補完スクリプトの自動生成
+`cargo build` または `cargo run` を実行すると、プロジェクトルートの `completions/` ディレクトリ配下に自動的に各シェル（bash, zsh, fish, elvish）向けの補完スクリプトが生成されます。
+
+### エラー表示と互換モード
+- **モダンエラー表示（デフォルト）**: リンクエラーや式解析の不正などを分かりやすい英語メッセージで表示します。
+- **互換モード (`--compat`)**: オリジナル HLK/HLKX と同じ日本語エラーメッセージを出力し、Shift_JIS との完全一致検証を容易にします。
+
+### 完全スタティックリリースビルド
+GitHub Releases にて公開される Linux 用バイナリは `musl` ターゲットで完全スタティックリンクされており、Glibc のバージョンを問わず動作します。
+
 ## 検証状況（概要）
 以下の検証を継続実施しています。
 
-- Rust unit/integration tests
-  - `cargo test -q --manifest-path Cargo.toml`
-- オリジナル HLKX との回帰比較（run68x 利用）
-  - `./tools/run_hlkx_regression.sh`
-  - 標準出力/標準エラーは統合比較
-  - 生成物（実行ファイルや中間出力）も比較
+- Rust unit/integration tests / オリジナル HLKX との回帰比較
+  - `cargo test`（従来の bash スクリプト `run_hlkx_regression.sh` から Rust ネイティブな統合テストに移行し、標準出力・エラーメッセージ・生成バイナリの完全一致を検証しています）
 - 最終生成物比較
   - HAS + 原版 HLK + Rhlk の end-to-end 比較を実施
 
