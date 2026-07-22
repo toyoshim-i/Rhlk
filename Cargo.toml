@@ -1,6 +1,6 @@
 [package]
 name = "rhlk"
-version = "3.0.1-x1.1.0-r1"
+version = "3.0.1-x1.1.0-r2"
 edition = "2021"
 
 [lib]
