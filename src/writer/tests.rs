@@ -2806,6 +2806,81 @@
         assert_label_displacement_for_lo(0x6a, 0x04, &[0x00, 0x00, 0x00, 0x04]);
     }
 
+    #[test]
+    fn validates_in_range_and_out_of_range_pc_relative_word_and_byte_displacements() {
+        let make_pair = |code: u16, gap_size: u32| {
+            let obj0 = ObjectFile {
+                commands: vec![
+                    Command::Header {
+                        section: 0x01,
+                        size: gap_size,
+                        name: b"text".to_vec(),
+                    },
+                    Command::ChangeSection { section: 0x01 },
+                    Command::Opaque {
+                        code,
+                        payload: vec![0x00, 0x00, 0x00, 0x00, 0x00, 0x01],
+                    },
+                    Command::End,
+                ],
+                scd_tail: Vec::new(),
+            };
+            let obj1 = ObjectFile {
+                commands: vec![
+                    Command::Header {
+                        section: 0x01,
+                        size: 2,
+                        name: b"text".to_vec(),
+                    },
+                    Command::ChangeSection { section: 0x01 },
+                    Command::RawData(vec![0x4e, 0x71]),
+                    Command::End,
+                ],
+                scd_tail: Vec::new(),
+            };
+            let mut s0 = mk_summary(2, gap_size, 0);
+            s0.xrefs.push(Symbol {
+                name: b"_sym".to_vec(),
+                section: SectionKind::Xref,
+                value: 1,
+            });
+            let mut s1 = mk_summary(2, 2, 0);
+            s1.symbols.push(Symbol {
+                name: b"_sym".to_vec(),
+                section: SectionKind::Text,
+                value: 0,
+            });
+            let layout = plan_layout(&[s0.clone(), s1.clone()]);
+            (vec![obj0, obj1], vec![s0, s1], layout)
+        };
+
+        // 0x6501 (word disp): in-range (+0x7ffe) passes, out-of-range (+0x8000) fails.
+        let (objs, sums, layout) = make_pair(0x6501, 0x7ffe);
+        super::validation::validate_link_inputs_with_layout(&objs, &[], &sums, &layout, false, false)
+            .expect("in-range 0x6501 should pass");
+        let (objs, sums, layout) = make_pair(0x6501, 0x8000);
+        let err = super::validation::validate_link_inputs_with_layout(&objs, &[], &sums, &layout, false, false)
+            .expect_err("out-of-range 0x6501 should fail");
+        assert!(err.to_string().contains("signed word size"), "err={err}");
+
+        // 0x6901 (word disp alias): in-range (+0x10) passes, out-of-range (+0x8000) fails.
+        let (objs, sums, layout) = make_pair(0x6901, 0x10);
+        super::validation::validate_link_inputs_with_layout(&objs, &[], &sums, &layout, false, false)
+            .expect("in-range 0x6901 should pass");
+        let (objs, sums, layout) = make_pair(0x6901, 0x8000);
+        super::validation::validate_link_inputs_with_layout(&objs, &[], &sums, &layout, false, false)
+            .expect_err("out-of-range 0x6901 should fail");
+
+        // 0x6b01 (byte disp): in-range (+0x7e) passes, out-of-range (+0x80) fails.
+        let (objs, sums, layout) = make_pair(0x6b01, 0x7e);
+        super::validation::validate_link_inputs_with_layout(&objs, &[], &sums, &layout, false, false)
+            .expect("in-range 0x6b01 should pass");
+        let (objs, sums, layout) = make_pair(0x6b01, 0x80);
+        let err = super::validation::validate_link_inputs_with_layout(&objs, &[], &sums, &layout, false, false)
+            .expect_err("out-of-range 0x6b01 should fail");
+        assert!(err.to_string().contains("signed byte size"), "err={err}");
+    }
+
     fn mk_summary(align: u32, text: u32, data: u32) -> ObjectSummary {
         let mut declared = BTreeMap::new();
         if text > 0 {

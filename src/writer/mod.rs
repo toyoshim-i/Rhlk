@@ -50,7 +50,14 @@ pub fn write_output(
     summaries: &[ObjectSummary],
     layout: &LayoutPlan,
 ) -> Result<()> {
-    validate_link_inputs(objects, input_paths, summaries, options.g2lk_mode, options.compat)?;
+    validation::validate_link_inputs_with_layout(
+        objects,
+        input_paths,
+        summaries,
+        layout,
+        options.g2lk_mode,
+        options.compat,
+    )?;
 
     if matches!(options.format, OutputFormat::R | OutputFormat::Mcs)
         && matches!(options.relocation_check, RelocationCheck::Strict)

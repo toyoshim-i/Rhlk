@@ -1,10 +1,19 @@
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 
 use crate::format::obj::Command;
 use crate::resolver::{ObjectSummary, SectionKind, Symbol};
 
-use super::{ExprEntry, is_abs_section, is_common_or_xref_section, is_xref_section, opcode, read_i32_be, read_u16_be, reloc_section_kind};
+use super::{
+    ExprEntry, GlobalSymbolAddr, is_abs_section, is_common_or_xref_section, is_xref_section,
+    opcode, read_i32_be, read_u16_be, reloc_section_kind, section_value_with_placement,
+};
 
+pub(super) type RelocContext<'a> = (
+    &'a HashMap<Vec<u8>, GlobalSymbolAddr>,
+    &'a BTreeMap<SectionKind, u32>,
+);
+
+#[cfg(test)]
 pub(super) fn classify_expression_errors(
     code: u16,
     cmd: &Command,
@@ -12,6 +21,26 @@ pub(super) fn classify_expression_errors(
     global_symbols: &HashMap<Vec<u8>, Symbol>,
     current: SectionKind,
     calc_stack: &mut Vec<ExprEntry>,
+) -> Vec<&'static str> {
+    classify_expression_errors_with_reloc(
+        code,
+        cmd,
+        summary,
+        global_symbols,
+        current,
+        calc_stack,
+        None,
+    )
+}
+
+pub(super) fn classify_expression_errors_with_reloc(
+    code: u16,
+    cmd: &Command,
+    summary: &ObjectSummary,
+    global_symbols: &HashMap<Vec<u8>, Symbol>,
+    current: SectionKind,
+    calc_stack: &mut Vec<ExprEntry>,
+    reloc_ctx: Option<RelocContext<'_>>,
 ) -> Vec<&'static str> {
     const CALC_STACK_SIZE_HLK: usize = 1024;
     let [hi, lo] = code.to_be_bytes();
@@ -47,9 +76,11 @@ pub(super) fn classify_expression_errors(
         opcode::OPH_ADD_WORD_ALT => {
             evaluate_direct_word_with_offset(lo, payload, summary, global_symbols, current)
         }
-        opcode::OPH_DISP_WORD => evaluate_rel_word(payload, summary, global_symbols),
+        opcode::OPH_DISP_WORD | opcode::OPH_DISP_WORD_ALIAS => {
+            evaluate_rel_word(lo, payload, summary, global_symbols, reloc_ctx)
+        }
         opcode::OPH_DISP_LONG => evaluate_d32_adrs(payload, summary, global_symbols),
-        opcode::OPH_DISP_BYTE => evaluate_rel_byte(payload, summary, global_symbols),
+        opcode::OPH_DISP_BYTE => evaluate_rel_byte(lo, payload, summary, global_symbols, reloc_ctx),
         _ => Vec::new(),
     }
 }
@@ -544,10 +575,27 @@ fn resolve_xref(
     Some((target.section, u32_bits_to_i32(target.value)))
 }
 
+fn compute_rel_displacement(
+    lo: u8,
+    payload: &[u8],
+    label_no: u16,
+    summary: &ObjectSummary,
+    reloc_ctx: Option<RelocContext<'_>>,
+) -> Option<i32> {
+    let (global_symbol_addrs, placement) = reloc_ctx?;
+    let adr = read_i32_be(payload)?;
+    let xref = summary.xrefs.iter().find(|x| x.value == u32::from(label_no))?;
+    let sym = global_symbol_addrs.get(&xref.name)?;
+    let base = section_value_with_placement(lo, adr, placement)?;
+    Some(u32_bits_to_i32(sym.addr).wrapping_sub(base))
+}
+
 fn evaluate_rel_word(
+    lo: u8,
     payload: &[u8],
     summary: &ObjectSummary,
     global_symbols: &HashMap<Vec<u8>, Symbol>,
+    reloc_ctx: Option<RelocContext<'_>>,
 ) -> Vec<&'static str> {
     let Some(label_no) = read_u16_be(payload.get(4..).unwrap_or(&[])) else {
         return Vec::new();
@@ -557,13 +605,20 @@ fn evaluate_rel_word(
             return vec!["アドレス属性シンボルの値をワードサイズで出力"];
         }
     }
+    if let Some(disp) = compute_rel_displacement(lo, payload, label_no, summary, reloc_ctx) {
+        if fits_word2(disp) {
+            return Vec::new();
+        }
+    }
     vec!["ワードサイズ(-$8000〜$7fff)で表現できない値"]
 }
 
 fn evaluate_rel_byte(
+    lo: u8,
     payload: &[u8],
     summary: &ObjectSummary,
     global_symbols: &HashMap<Vec<u8>, Symbol>,
+    reloc_ctx: Option<RelocContext<'_>>,
 ) -> Vec<&'static str> {
     let Some(label_no) = read_u16_be(payload.get(4..).unwrap_or(&[])) else {
         return Vec::new();
@@ -571,6 +626,11 @@ fn evaluate_rel_byte(
     if let Some((section, _)) = resolve_xref(label_no, summary, global_symbols) {
         if section_stat(section) == 0 {
             return vec!["アドレス属性シンボルの値をバイトサイズで出力"];
+        }
+    }
+    if let Some(disp) = compute_rel_displacement(lo, payload, label_no, summary, reloc_ctx) {
+        if (-0x80..=0x7f).contains(&disp) {
+            return Vec::new();
         }
     }
     vec!["バイトサイズ(-$80〜$7f)で表現できない値"]

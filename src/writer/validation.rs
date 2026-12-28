@@ -116,7 +116,18 @@ pub fn validate_link_inputs(
     g2lk_mode: bool,
     compat: bool,
 ) -> Result<()> {
-    validate_unsupported_expression_commands(objects, input_paths, summaries, g2lk_mode, compat)
+    validate_unsupported_expression_commands(objects, input_paths, summaries, None, g2lk_mode, compat)
+}
+
+pub(crate) fn validate_link_inputs_with_layout(
+    objects: &[ObjectFile],
+    input_paths: &[String],
+    summaries: &[ObjectSummary],
+    layout: &LayoutPlan,
+    g2lk_mode: bool,
+    compat: bool,
+) -> Result<()> {
+    validate_unsupported_expression_commands(objects, input_paths, summaries, Some(layout), g2lk_mode, compat)
 }
 
 pub fn validate_r_convertibility(
@@ -178,19 +189,42 @@ fn validate_unsupported_expression_commands(
     objects: &[ObjectFile],
     input_paths: &[String],
     summaries: &[ObjectSummary],
+    layout: Option<&LayoutPlan>,
     g2lk_mode: bool,
     compat: bool,
 ) -> Result<()> {
     let global_symbols = collect_global_symbols(summaries);
+    let global_symbol_addrs = layout.map(|plan| {
+        let text_size = section_total(plan, SectionKind::Text);
+        let data_size = section_total(plan, SectionKind::Data);
+        let bss_only = section_total(plan, SectionKind::Bss);
+        let common_only = section_total(plan, SectionKind::Common);
+        let g2lk_synth = compute_g2lk_synthetic_symbols(objects, g2lk_mode, text_size, data_size);
+        build_global_symbol_addrs_with_g2lk(
+            summaries,
+            plan,
+            text_size,
+            data_size,
+            bss_only,
+            common_only,
+            g2lk_synth,
+        )
+    });
 
     let mut diagnostics = Vec::<String>::new();
     for (obj_idx, (obj, summary)) in objects.iter().zip(summaries.iter()).enumerate() {
+        let reloc_ctx = layout.zip(global_symbol_addrs.as_ref()).and_then(|(plan, addrs)| {
+            plan.placements
+                .get(obj_idx)
+                .map(|placement| (addrs, &placement.by_section))
+        });
         diagnostics.extend(collect_object_expression_diagnostics(
             obj_idx,
             obj,
             summary,
             input_paths,
             &global_symbols,
+            reloc_ctx,
             g2lk_mode,
             compat,
         ));
@@ -207,6 +241,7 @@ fn collect_object_expression_diagnostics(
     summary: &ObjectSummary,
     input_paths: &[String],
     global_symbols: &HashMap<Vec<u8>, Symbol>,
+    reloc_ctx: Option<expr::RelocContext<'_>>,
     g2lk_mode: bool,
     compat: bool,
 ) -> Vec<String> {
@@ -221,8 +256,15 @@ fn collect_object_expression_diagnostics(
         Command::Header { section, size, .. } => usage.set_header_size(*section, *size),
         Command::Opaque { code, .. } => {
             usage.apply_opaque_code(*code);
-            let messages =
-                expr::classify_expression_errors(*code, cmd, summary, global_symbols, current, calc_stack);
+            let messages = expr::classify_expression_errors_with_reloc(
+                *code,
+                cmd,
+                summary,
+                global_symbols,
+                current,
+                calc_stack,
+                reloc_ctx,
+            );
             for msg in messages {
                 push_expr_diagnostic(&mut diagnostics, msg, &obj_name, local, current, compat);
             }
