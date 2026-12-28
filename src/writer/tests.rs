@@ -2881,6 +2881,87 @@
         assert!(err.to_string().contains("signed byte size"), "err={err}");
     }
 
+    #[test]
+    fn push_8001_applies_object_section_placement_in_calc_stack() {
+        // obj0 defines _base at text+0x001a (size 0x0100).
+        // obj1 (placed at text+0x0100) evaluates (_base + 4) - (text + 0x0010)
+        // via 0x80ff, 0x8000(4), 0xa010(+), 0x8001(0x10), 0xa00f(-), 0x9900.
+        // Expected: (0x001a + 4) - (0x0100 + 0x0010) = 0x001e - 0x0110 = -0x00f2 = 0xff0e.
+        let obj0 = ObjectFile {
+            commands: vec![
+                Command::Header {
+                    section: 0x01,
+                    size: 0x0100,
+                    name: b"text".to_vec(),
+                },
+                Command::ChangeSection { section: 0x01 },
+                Command::RawData(vec![0x00; 0x0100]),
+                Command::End,
+            ],
+            scd_tail: Vec::new(),
+        };
+        let obj1 = ObjectFile {
+            commands: vec![
+                Command::Header {
+                    section: 0x01,
+                    size: 2,
+                    name: b"text".to_vec(),
+                },
+                Command::ChangeSection { section: 0x01 },
+                Command::Opaque {
+                    code: 0x80ff,
+                    payload: vec![0x00, 0x01],
+                },
+                Command::Opaque {
+                    code: 0x8000,
+                    payload: vec![0x00, 0x00, 0x00, 0x04],
+                },
+                Command::Opaque {
+                    code: 0xa010,
+                    payload: Vec::new(),
+                },
+                Command::Opaque {
+                    code: 0x8001,
+                    payload: vec![0x00, 0x00, 0x00, 0x10],
+                },
+                Command::Opaque {
+                    code: 0xa00f,
+                    payload: Vec::new(),
+                },
+                Command::Opaque {
+                    code: 0x9900,
+                    payload: Vec::new(),
+                },
+                Command::End,
+            ],
+            scd_tail: Vec::new(),
+        };
+        let mut s0 = mk_summary(2, 0x0100, 0);
+        s0.symbols.push(Symbol {
+            name: b"_base".to_vec(),
+            section: SectionKind::Text,
+            value: 0x001a,
+        });
+        let mut s1 = mk_summary(2, 2, 0);
+        s1.xrefs.push(Symbol {
+            name: b"_base".to_vec(),
+            section: SectionKind::Xref,
+            value: 1,
+        });
+        let layout = plan_layout(&[s0.clone(), s1.clone()]);
+        super::validation::validate_link_inputs_with_layout(
+            &[obj0.clone(), obj1.clone()],
+            &[],
+            &[s0.clone(), s1.clone()],
+            &layout,
+            false,
+            false,
+        )
+        .expect("calc stack expression should validate");
+        let image = build_x_image(&[obj0, obj1], &[s0, s1], &layout).expect("x image");
+        assert_eq!(&image[64 + 0x0100..64 + 0x0102], &[0xff, 0x0e]);
+    }
+
     fn mk_summary(align: u32, text: u32, data: u32) -> ObjectSummary {
         let mut declared = BTreeMap::new();
         if text > 0 {

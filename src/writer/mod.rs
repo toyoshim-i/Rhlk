@@ -610,9 +610,13 @@ pub(crate) fn patch_opaque_commands(
             };
             let [hi, lo] = code.to_be_bytes();
             if hi == opcode::OPH_PUSH_VALUE_BASE {
-                if let Some(entry) =
-                    evaluate_push_80_for_patch(lo, payload, summary, global_symbol_addrs)
-                {
+                if let Some(entry) = evaluate_push_80_for_patch(
+                    lo,
+                    payload,
+                    summary,
+                    global_symbol_addrs,
+                    &layout.placements[idx].by_section,
+                ) {
                     calc_stack.push(entry);
                 }
             } else if hi == opcode::OPH_EXPR_BASE {
@@ -677,6 +681,7 @@ fn evaluate_push_80_for_patch(
     payload: &[u8],
     summary: &ObjectSummary,
     global_symbol_addrs: &HashMap<Vec<u8>, GlobalSymbolAddr>,
+    placement: &BTreeMap<SectionKind, u32>,
 ) -> Option<ExprEntry> {
     if is_common_or_xref_section(lo) {
         let label_no = read_u16_be(payload)?;
@@ -692,14 +697,18 @@ fn evaluate_push_80_for_patch(
             value: u32_bits_to_i32(sym.addr),
         });
     }
-    if reloc_section_kind(lo).is_some() || is_abs_section(lo) {
-        let value = read_i32_be(payload)?;
+    if reloc_section_kind(lo).is_some() {
+        let raw_value = read_i32_be(payload)?;
+        let value = section_value_with_placement(lo, raw_value, placement)?;
         let stat = match lo {
-            s if is_abs_section(s) => 0,
             0x01..=0x04 => 1,
             _ => 2,
         };
         return Some(ExprEntry { stat, value });
+    }
+    if is_abs_section(lo) {
+        let value = read_i32_be(payload)?;
+        return Some(ExprEntry { stat: 0, value });
     }
     None
 }

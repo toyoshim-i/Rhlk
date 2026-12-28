@@ -53,7 +53,7 @@ pub(super) fn classify_expression_errors_with_reloc(
             if calc_stack.len() >= CALC_STACK_SIZE_HLK {
                 return vec!["計算用スタックが溢れました"];
             }
-            if let Some(entry) = evaluate_push_80(lo, payload, summary, global_symbols) {
+            if let Some(entry) = evaluate_push_80(lo, payload, summary, global_symbols, reloc_ctx) {
                 calc_stack.push(entry);
             }
             Vec::new()
@@ -90,9 +90,23 @@ fn evaluate_push_80(
     payload: &[u8],
     summary: &ObjectSummary,
     global_symbols: &HashMap<Vec<u8>, Symbol>,
+    reloc_ctx: Option<RelocContext<'_>>,
 ) -> Option<ExprEntry> {
     if is_common_or_xref_section(lo) {
         let label_no = read_u16_be(payload)?;
+        if let Some((global_symbol_addrs, _)) = reloc_ctx {
+            let xref = summary.xrefs.iter().find(|x| x.value == u32::from(label_no))?;
+            let sym = global_symbol_addrs.get(&xref.name)?;
+            let stat = match section_stat(sym.section) {
+                0 => 0,
+                1 => 1,
+                _ => 2,
+            };
+            return Some(ExprEntry {
+                stat,
+                value: u32_bits_to_i32(sym.addr),
+            });
+        }
         let (section, value) = resolve_xref(label_no, summary, global_symbols)?;
         let stat = match section_stat(section) {
             0 => 0,
@@ -101,14 +115,22 @@ fn evaluate_push_80(
         };
         return Some(ExprEntry { stat, value });
     }
-    if reloc_section_kind(lo).is_some() || is_abs_section(lo) {
-        let value = read_i32_be(payload)?;
+    if reloc_section_kind(lo).is_some() {
+        let raw_value = read_i32_be(payload)?;
+        let value = if let Some((_, placement)) = reloc_ctx {
+            section_value_with_placement(lo, raw_value, placement)?
+        } else {
+            raw_value
+        };
         let stat = match lo {
-            s if is_abs_section(s) => 0,
             0x01..=0x04 => 1,
             _ => 2,
         };
         return Some(ExprEntry { stat, value });
+    }
+    if is_abs_section(lo) {
+        let value = read_i32_be(payload)?;
+        return Some(ExprEntry { stat: 0, value });
     }
     None
 }
